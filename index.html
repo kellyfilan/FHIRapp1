@@ -39,7 +39,10 @@
     a { color: #00548c; text-underline-offset: .2em; }
     a:focus-visible { outline: 2px solid #00548c; outline-offset: 3px; }
     #sign-out { padding: .5rem .25rem; margin-bottom: 1rem; }
-    #result-status:empty { margin: 0; }
+    #result-status:empty, #medication-status:empty { margin: 0; }
+    .medications { list-style: none; margin: 0; padding: 0; }
+    .medications li { padding: .75rem 0; border-top: 1px solid #cbd6df; }
+    .medications dl { margin-top: .25rem; }
   </style>
 </head>
 <body>
@@ -54,7 +57,7 @@
     <section id="signed-out" hidden aria-label="Sign-in options">
       <p>Sign in as the patient to see your record from the SMART sandbox.</p>
       <ul>
-        <li><a href="./launch.html">Sign in</a></li>
+        <li><a href="./launch.html" id="sign-in">Sign in</a></li>
         <li><a href="./health.html">Health check</a></li>
       </ul>
     </section>
@@ -80,6 +83,11 @@
           <div><dt>LDL</dt><dd><span id="ldl"></span><span id="ldl-date" class="result-date"></span></dd></div>
         </dl>
       </section>
+      <section aria-labelledby="medications-heading">
+        <h2 id="medications-heading">Medications</h2>
+        <p id="medication-status" role="status">Loading medications…</p>
+        <ul id="medication-list" class="medications" hidden></ul>
+      </section>
     </div>
   </main>
   <script>
@@ -89,7 +97,16 @@
     };
     const missing = "Not recorded";
     const params = new URLSearchParams(location.search);
+    const isLocal = ["localhost", "127.0.0.1"].includes(location.hostname);
     const cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
+    // Forward the sandbox test URL only when running on the local test server.
+    const testIss = params.get("testIss") ||
+      (isLocal && cameBackFromAuth ? sessionStorage.getItem("localTestIss") : null);
+    if (isLocal && testIss) {
+      const signInUrl = new URL("./launch.html", location.href);
+      signInUrl.searchParams.set("testIss", testIss);
+      document.getElementById("sign-in").href = signInUrl.href;
+    }
     const sessionStatus = document.getElementById("session-status");
     const resultStatus = document.getElementById("result-status");
 
@@ -115,14 +132,17 @@
       }
 
       sessionStatus.textContent = "";
-      await loadResults(client);
+      await Promise.all([loadResults(client), loadMedications(client)]);
     }
 
     // Clear the saved SMART session and return to the sign-in options.
     document.getElementById("sign-out").addEventListener("click", function (event) {
       event.preventDefault();
+      const savedTestIss = isLocal ? sessionStorage.getItem("localTestIss") : null;
       sessionStorage.clear();
-      location.href = "./";
+      const destination = new URL("./", location.href);
+      if (savedTestIss) destination.searchParams.set("testIss", savedTestIss);
+      location.href = destination.href;
     });
 
     // Show the Patient name, gender, and birthDate, with age calculated from birthDate.
@@ -196,6 +216,59 @@
           : "This sandbox patient has no matching observations.";
       } catch {
         resultStatus.textContent = "We couldn’t load your recent results. Please try again.";
+      }
+    }
+
+    async function loadMedications(client) {
+      const status = document.getElementById("medication-status");
+      const list = document.getElementById("medication-list");
+      try {
+        if (!client.patient.id) throw new Error("Missing patient context");
+        const query = new URLSearchParams({
+          patient: client.patient.id,
+          _include: "MedicationRequest:medication"
+        });
+        const resources = await client.request("MedicationRequest?" + query, {
+          pageLimit: 0, flat: true
+        });
+        const medications = new Map(resources.filter((resource) =>
+          resource.resourceType === "Medication"
+        ).map((resource) => ["Medication/" + resource.id, resource]));
+        const orders = resources.filter((resource) => resource.resourceType === "MedicationRequest");
+
+        for (const order of orders) {
+          const reference = order.medicationReference;
+          const referenceId = reference?.reference;
+          const medication = referenceId?.startsWith("#")
+            ? order.contained?.find((resource) => resource.id === referenceId.slice(1))
+            : medications.get(referenceId?.match(/(?:^|\/)(Medication\/[^/]+)(?:\/_history\/[^/]+)?$/)?.[1]);
+          const code = order.medicationCodeableConcept || medication?.code;
+          const item = document.createElement("li");
+          const name = document.createElement("strong");
+          name.textContent = code?.text || code?.coding?.find((coding) => coding.display)?.display ||
+            reference?.display || missing;
+          const details = document.createElement("dl");
+          const orderStatus = order.status
+            ? order.status[0].toUpperCase() + order.status.slice(1).replace(/-/g, " ")
+            : missing;
+          for (const [label, value] of [["Order status", orderStatus], ["Date ordered", formatDate(order.authoredOn) || missing]]) {
+            const field = document.createElement("div");
+            const term = document.createElement("dt");
+            const description = document.createElement("dd");
+            term.textContent = label;
+            description.textContent = value;
+            field.append(term, description);
+            details.append(field);
+          }
+          item.append(name, details);
+          list.append(item);
+        }
+        list.hidden = orders.length === 0;
+        status.textContent = orders.length ? "" : "No medication orders found.";
+      } catch (error) {
+        status.textContent = [401, 403].includes(error?.status)
+          ? "Sign out and sign in again to grant access to medications."
+          : "We couldn’t load your medications. Please try again.";
       }
     }
 

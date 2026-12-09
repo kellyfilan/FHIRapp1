@@ -16,8 +16,6 @@
     // Patient standalone against the SMART Health IT R4 sandbox.
     // The sandbox reads the "/sim/..." segment and shows a patient login
     // because the launch type is patient-standalone (the 3 below).
-    // A different iss on the query string wins, so the SMART Launcher can
-    // still start this same page.
     var launchOptions = [
       3, "", "", "AUTO",
       0, 0, 0,
@@ -29,13 +27,24 @@
       + btoa(JSON.stringify(launchOptions)).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_")
       + "/fhir";
 
+    // Accept a SMART Launcher simulation URL for local testing.
+    var testIss = new URLSearchParams(location.search).get("testIss");
+    if (["localhost", "127.0.0.1"].includes(location.hostname)) {
+      if (testIss && /^https:\/\/launch\.smarthealthit\.org\/v\/r4\/sim\/[A-Za-z0-9_-]+\/fhir$/.test(testIss)) {
+        sandboxIss = testIss;
+        sessionStorage.setItem("localTestIss", testIss);
+      } else {
+        sessionStorage.removeItem("localTestIss");
+      }
+    }
+
     // authorize() redirects the browser. Code after it does not run
     // unless the sandbox cannot be reached.
     FHIR.oauth2.authorize({
       // Public client. The sandbox does not require a registered secret.
       clientId: "my_web_app",
       // launch/patient asks the sandbox to pick the patient during sign-in.
-      scope: "launch/patient openid fhirUser patient/Patient.read patient/Observation.read",
+      scope: "launch/patient openid fhirUser patient/Patient.read patient/Observation.read patient/MedicationRequest.read patient/Medication.read",
       // Must be this app's index.html. fhir-client turns the relative URL
       // into the full GitHub Pages URL before sending it.
       redirectUri: "index.html",
