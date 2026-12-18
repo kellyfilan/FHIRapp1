@@ -3,68 +3,36 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>My record | SMART Patient App</title>
+  <title>My record | RxTidy</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
-  <style>
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      background: #f4f7fa;
-      color: #192e41;
-      font: 1rem/1.55 system-ui, sans-serif;
-    }
-    main { width: min(100% - 2rem, 44rem); margin: 2rem auto; }
-    header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-    h1 { margin: 0 0 1rem; font-size: clamp(1.75rem, 6vw, 2.5rem); }
-    h2 { margin: 0 0 1rem; font-size: 1.25rem; }
-    section {
-      margin-bottom: 1rem;
-      padding: clamp(1rem, 4vw, 1.5rem);
-      background: #fff;
-      border: 1px solid #cbd6df;
-      border-radius: .75rem;
-    }
-    dl { margin: 0; }
-    .identity { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 1rem; }
-    .results > div {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
-      gap: .25rem 1rem;
-      padding: .75rem 0;
-      border-top: 1px solid #cbd6df;
-    }
-    dt { font-weight: 650; }
-    dd { margin: 0; overflow-wrap: anywhere; }
-    .result-date { display: block; color: #40556b; font-size: .9rem; }
-    a { color: #00548c; text-underline-offset: .2em; }
-    a:focus-visible { outline: 2px solid #00548c; outline-offset: 3px; }
-    #sign-out { padding: .5rem .25rem; margin-bottom: 1rem; }
-    #result-status:empty, #medication-status:empty { margin: 0; }
-    .medications { list-style: none; margin: 0; padding: 0; }
-    .medications li { padding: .75rem 0; border-top: 1px solid #cbd6df; }
-    .medications dl { margin-top: .25rem; }
-  </style>
+  <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <main>
-    <header>
-      <h1>My record</h1>
-      <a href="./" id="sign-out" hidden>Sign out</a>
-    </header>
+  <header class="site-header">
+    <div class="header-inner">
+      <span class="brand"><span class="brand-mark" aria-hidden="true"></span>RxTidy</span>
+      <a href="./" id="sign-out" class="button secondary" hidden>Sign out</a>
+    </div>
+  </header>
+  <main class="page">
+    <p id="session-status" class="notice" role="status">Loading your record…</p>
 
-    <p id="session-status" role="status">Loading your record…</p>
-
-    <section id="signed-out" hidden aria-label="Sign-in options">
-      <p>Sign in as the patient to see your record from the SMART sandbox.</p>
-      <ul>
-        <li><a href="./launch.html" id="sign-in">Sign in</a></li>
-        <li><a href="./health.html">Health check</a></li>
-      </ul>
+    <section id="signed-out" class="sign-in-panel" aria-labelledby="sign-in-heading" hidden>
+      <div class="sign-in-story">
+        <h1>Less clutter. More clarity.</h1>
+      </div>
+      <div class="sign-in-action">
+        <h2 id="sign-in-heading">Sign in to RxTidy</h2>
+        <p>Connect to the SMART sandbox to see your medication orders in one place.</p>
+        <a href="./launch.html" id="sign-in" class="button">Sign in</a>
+        <a href="./health.html" class="utility-link">Health check</a>
+      </div>
     </section>
 
-    <div id="record" hidden>
-      <section aria-labelledby="identity-heading">
-        <h2 id="identity-heading">Patient details</h2>
+    <div id="record" class="dashboard" hidden>
+      <h1>My record</h1>
+      <section class="profile" aria-labelledby="identity-heading">
+        <h2 id="identity-heading">Patient profile</h2>
         <dl class="identity">
           <div><dt>Name</dt><dd id="name"></dd></div>
           <div><dt>Gender</dt><dd id="gender"></dd></div>
@@ -72,29 +40,14 @@
           <div><dt>Age</dt><dd id="age"></dd></div>
         </dl>
       </section>
-
-      <section aria-labelledby="results-heading">
-        <h2 id="results-heading">Recent results</h2>
-        <p id="result-status" role="status">Loading recent results…</p>
-        <dl id="result-list" class="results" hidden>
-          <div><dt>Height</dt><dd><span id="height"></span><span id="height-date" class="result-date"></span></dd></div>
-          <div><dt>Blood pressure</dt><dd><span id="bp"></span><span id="bp-date" class="result-date"></span></dd></div>
-          <div><dt>HDL</dt><dd><span id="hdl"></span><span id="hdl-date" class="result-date"></span></dd></div>
-          <div><dt>LDL</dt><dd><span id="ldl"></span><span id="ldl-date" class="result-date"></span></dd></div>
-        </dl>
-      </section>
       <section aria-labelledby="medications-heading">
         <h2 id="medications-heading">Medications</h2>
-        <p id="medication-status" role="status">Loading medications…</p>
-        <ul id="medication-list" class="medications" hidden></ul>
+        <p id="medication-status" class="notice" role="status">Loading medications…</p>
+        <ul id="medication-list" class="medications" role="list" hidden></ul>
       </section>
     </div>
   </main>
   <script>
-    const codes = {
-      height: "8302-2", panel: "85354-9", systolic: "8480-6",
-      diastolic: "8462-4", hdl: "2085-9", ldl: "13457-7"
-    };
     const missing = "Not recorded";
     const params = new URLSearchParams(location.search);
     const isLocal = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -108,7 +61,6 @@
       document.getElementById("sign-in").href = signInUrl.href;
     }
     const sessionStatus = document.getElementById("session-status");
-    const resultStatus = document.getElementById("result-status");
 
     // Finish SMART sign-in, then read Patient from the authorized session and show the record.
     async function loadRecord() {
@@ -132,7 +84,7 @@
       }
 
       sessionStatus.textContent = "";
-      await Promise.all([loadResults(client), loadMedications(client)]);
+      await loadMedications(client);
     }
 
     // Clear the saved SMART session and return to the sign-in options.
@@ -188,37 +140,6 @@
       }).format(parsed);
     }
 
-    // Search all pages of Observation for the authorized patient and the six LOINC codes.
-    // Show four rows, an empty message, or a search error below the patient details.
-    async function loadResults(client) {
-      try {
-        if (!client.patient.id) throw new Error("Missing patient context");
-        const query = new URLSearchParams({
-          patient: client.patient.id,
-          code: Object.values(codes).map((code) => "http://loinc.org|" + code).join(",")
-        });
-        const resources = await client.request("Observation?" + query, {
-          pageLimit: 0, flat: true
-        });
-        const observations = resources.filter((resource) =>
-          resource.resourceType === "Observation" &&
-          Object.values(codes).some((code) => hasCode(resource, code))
-        );
-
-        for (const key of ["height", "hdl", "ldl"]) {
-          const observation = latest(observations, codes[key]);
-          setResult(key, quantityText(observation?.valueQuantity), formatDate(resultDate(observation)));
-        }
-        showBloodPressure(observations);
-        document.getElementById("result-list").hidden = false;
-        resultStatus.textContent = observations.length
-          ? ""
-          : "This sandbox patient has no matching observations.";
-      } catch {
-        resultStatus.textContent = "We couldn’t load your recent results. Please try again.";
-      }
-    }
-
     async function loadMedications(client) {
       const status = document.getElementById("medication-status");
       const list = document.getElementById("medication-list");
@@ -244,7 +165,8 @@
             : medications.get(referenceId?.match(/(?:^|\/)(Medication\/[^/]+)(?:\/_history\/[^/]+)?$/)?.[1]);
           const code = order.medicationCodeableConcept || medication?.code;
           const item = document.createElement("li");
-          const name = document.createElement("strong");
+          item.className = "medication-card";
+          const name = document.createElement("h3");
           name.textContent = code?.text || code?.coding?.find((coding) => coding.display)?.display ||
             reference?.display || missing;
           const details = document.createElement("dl");
@@ -257,6 +179,10 @@
             const description = document.createElement("dd");
             term.textContent = label;
             description.textContent = value;
+            if (label === "Order status") {
+              description.className = "order-status";
+              if (order.status) description.dataset.status = order.status;
+            }
             field.append(term, description);
             details.append(field);
           }
@@ -270,75 +196,6 @@
           ? "Sign out and sign in again to grant access to medications."
           : "We couldn’t load your medications. Please try again.";
       }
-    }
-
-    // Read code.coding on an observation or component to match a requested LOINC result.
-    function hasCode(entry, code) {
-      return entry.code?.coding?.some((coding) =>
-        coding.system === "http://loinc.org" && coding.code === code
-      );
-    }
-
-    // Use effectiveDateTime first and issued as a fallback for ranking and displaying results.
-    function resultDate(observation) {
-      return observation?.effectiveDateTime || observation?.issued;
-    }
-
-    // Compare dates for this LOINC code so the row shows the newest available observation.
-    function latest(observations, code) {
-      let newest;
-      let newestTime = -Infinity;
-      for (const observation of observations) {
-        if (!hasCode(observation, code)) continue;
-        const parsedTime = Date.parse(resultDate(observation));
-        const time = Number.isFinite(parsedTime) ? parsedTime : -Infinity;
-        if (!newest || time > newestTime) {
-          newest = observation;
-          newestTime = time;
-        }
-      }
-      return newest;
-    }
-
-    // Read valueQuantity.value and its unit (or coded unit) to display the measurement.
-    function quantityText(quantity) {
-      if (!Number.isFinite(quantity?.value)) return missing;
-      return [quantity.value, quantity.unit || quantity.code].filter((part) => part != null && part !== "").join(" ");
-    }
-
-    // Read systolic and diastolic valueQuantity from the latest panel or separate observations.
-    // Show systolic/diastolic, with both dates labeled if separate measurements have different dates.
-    function showBloodPressure(observations) {
-      const panel = latest(observations, codes.panel);
-      const systolic = panel || latest(observations, codes.systolic);
-      const diastolic = panel || latest(observations, codes.diastolic);
-      const upper = panel
-        ? panel.component?.find((item) => hasCode(item, codes.systolic))?.valueQuantity
-        : systolic?.valueQuantity;
-      const lower = panel
-        ? panel.component?.find((item) => hasCode(item, codes.diastolic))?.valueQuantity
-        : diastolic?.valueQuantity;
-      const upperDate = formatDate(resultDate(systolic));
-      const lowerDate = formatDate(resultDate(diastolic));
-      const date = upperDate && lowerDate && upperDate !== lowerDate
-        ? "Systolic " + upperDate + " · Diastolic " + lowerDate
-        : upperDate || lowerDate;
-
-      let value = missing;
-      if (Number.isFinite(upper?.value) && Number.isFinite(lower?.value)) {
-        const upperUnit = upper.unit || upper.code || "";
-        const lowerUnit = lower.unit || lower.code || "";
-        value = upperUnit === lowerUnit
-          ? [upper.value + "/" + lower.value, upperUnit].filter(Boolean).join(" ")
-          : quantityText(upper) + " / " + quantityText(lower);
-      }
-      setResult("bp", value, date);
-    }
-
-    // Put the measurement and its available date into the labeled row as readable text.
-    function setResult(key, value, date) {
-      document.getElementById(key).textContent = value;
-      document.getElementById(key + "-date").textContent = date;
     }
 
     loadRecord();

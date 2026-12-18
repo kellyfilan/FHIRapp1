@@ -3,22 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Choose a patient | SMART Patient App</title>
+  <title>Choose a patient | RxTidy</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
-  <style>
-    body { font-family: system-ui, sans-serif; margin: 2rem; max-width: 40rem; line-height: 1.4; }
-    button { font: inherit; padding: 0.5rem 0.9rem; }
-    .error { color: #8a1f1f; }
-  </style>
+  <link rel="stylesheet" href="../styles.css">
 </head>
 <body>
-  <main>
-    <h1>Choose a patient</h1>
-    <p>Search the SMART sandbox and pick one sample patient. This app then signs in as that person.</p>
-    <p><button id="browse" type="button">Browse patients</button></p>
-    <p id="status"></p>
-    <p id="error" class="error"></p>
-    <p><a href="./">Back to the app</a></p>
+  <header class="site-header">
+    <div class="header-inner">
+      <span class="brand"><span class="brand-mark" aria-hidden="true"></span>RxTidy</span>
+    </div>
+  </header>
+  <main class="page">
+    <section class="launch-panel" aria-labelledby="launch-heading">
+      <h1 id="launch-heading">Choose a patient</h1>
+      <p>Search the SMART sandbox and pick one sample patient. This app then signs in as that person.</p>
+      <p><button id="browse" class="button" type="button">Browse patients</button></p>
+      <p id="status" role="status"></p>
+      <p id="error" role="alert" class="error"></p>
+      <p><a href="../">Back to RxTidy</a></p>
+    </section>
   </main>
   <script>
     var pickerOrigin = "https://patient-browser.smarthealthit.org";
@@ -102,7 +105,7 @@
 
       FHIR.oauth2.authorize({
         clientId: "my_web_app",
-        scope: "launch/patient openid fhirUser patient/Patient.read",
+        scope: "launch/patient openid fhirUser patient/Patient.read patient/MedicationRequest.read patient/Medication.read",
         redirectUri: "index.html",
         iss: sandboxIss
       }).catch(function (error) {
