@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>My record | RxTidy</title>
+  <title>My Dashboard | RxTidy</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <link rel="stylesheet" href="./styles.css">
 </head>
@@ -30,7 +30,7 @@
     </section>
 
     <div id="record" class="dashboard" hidden>
-      <h1>My record</h1>
+      <h1>My Dashboard</h1>
       <section class="profile" aria-labelledby="identity-heading">
         <h2 id="identity-heading">Patient profile</h2>
         <dl class="identity">
@@ -43,7 +43,23 @@
       <section aria-labelledby="medications-heading">
         <h2 id="medications-heading">Medications</h2>
         <p id="medication-status" class="notice" role="status">Loading medications…</p>
-        <ul id="medication-list" class="medications" role="list" hidden></ul>
+        <div id="medication-groups" class="medication-groups" hidden>
+          <section class="medication-group" aria-labelledby="active-heading">
+            <h3 id="active-heading" class="group-heading">Active Medication Orders <span id="active-count" class="order-count"></span></h3>
+            <p id="active-empty" class="notice" hidden>No active medication orders found.</p>
+            <ul id="active-list" class="medications" role="list" hidden></ul>
+          </section>
+          <details class="medication-group historical-orders">
+            <summary><h3 class="group-heading">Historical Medication Orders <span id="historical-count" class="order-count"></span></h3></summary>
+            <p id="historical-empty" class="notice" hidden>No historical medication orders found.</p>
+            <ul id="historical-list" class="medications" role="list" hidden></ul>
+          </details>
+          <section class="medication-group" aria-labelledby="other-heading">
+            <h3 id="other-heading" class="group-heading">Other Medication Orders <span id="other-count" class="order-count"></span></h3>
+            <p id="other-empty" class="notice" hidden>No other medication orders found.</p>
+            <ul id="other-list" class="medications" role="list" hidden></ul>
+          </section>
+        </div>
       </section>
     </div>
   </main>
@@ -142,7 +158,7 @@
 
     async function loadMedications(client) {
       const status = document.getElementById("medication-status");
-      const list = document.getElementById("medication-list");
+      const groups = document.getElementById("medication-groups");
       try {
         if (!client.patient.id) throw new Error("Missing patient context");
         const query = new URLSearchParams({
@@ -157,45 +173,67 @@
         ).map((resource) => ["Medication/" + resource.id, resource]));
         const orders = resources.filter((resource) => resource.resourceType === "MedicationRequest");
 
-        for (const order of orders) {
-          const reference = order.medicationReference;
-          const referenceId = reference?.reference;
-          const medication = referenceId?.startsWith("#")
-            ? order.contained?.find((resource) => resource.id === referenceId.slice(1))
-            : medications.get(referenceId?.match(/(?:^|\/)(Medication\/[^/]+)(?:\/_history\/[^/]+)?$/)?.[1]);
-          const code = order.medicationCodeableConcept || medication?.code;
-          const item = document.createElement("li");
-          item.className = "medication-card";
-          const name = document.createElement("h3");
-          name.textContent = code?.text || code?.coding?.find((coding) => coding.display)?.display ||
-            reference?.display || missing;
-          const details = document.createElement("dl");
-          const orderStatus = order.status
-            ? order.status[0].toUpperCase() + order.status.slice(1).replace(/-/g, " ")
-            : missing;
-          for (const [label, value] of [["Order status", orderStatus], ["Date ordered", formatDate(order.authoredOn) || missing]]) {
-            const field = document.createElement("div");
-            const term = document.createElement("dt");
-            const description = document.createElement("dd");
-            term.textContent = label;
-            description.textContent = value;
-            if (label === "Order status") {
-              description.className = "order-status";
-              if (order.status) description.dataset.status = order.status;
-            }
-            field.append(term, description);
-            details.append(field);
-          }
-          item.append(name, details);
-          list.append(item);
-        }
-        list.hidden = orders.length === 0;
-        status.textContent = orders.length ? "" : "No medication orders found.";
+        // Group the downloaded orders by their exact FHIR status code.
+        const historicalStatuses = ["stopped", "completed", "cancelled"];
+        const active = orders.filter((order) => order.status === "active");
+        const historical = orders.filter((order) => historicalStatuses.includes(order.status));
+        const other = orders.filter((order) =>
+          order.status !== "active" && !historicalStatuses.includes(order.status)
+        );
+
+        renderMedicationGroup("active", active, medications);
+        renderMedicationGroup("historical", historical, medications);
+        renderMedicationGroup("other", other, medications);
+        groups.hidden = false;
+        status.textContent = "";
       } catch (error) {
+        groups.hidden = true;
         status.textContent = [401, 403].includes(error?.status)
           ? "Sign out and sign in again to grant access to medications."
           : "We couldn’t load your medications. Please try again.";
       }
+    }
+
+    // Show the count, empty message, and existing medication cards for one group.
+    function renderMedicationGroup(group, orders, medications) {
+      const list = document.getElementById(group + "-list");
+      document.getElementById(group + "-count").textContent =
+        orders.length + (orders.length === 1 ? " order" : " orders");
+      document.getElementById(group + "-empty").hidden = orders.length !== 0;
+      list.replaceChildren();
+      for (const order of orders) {
+        const reference = order.medicationReference;
+        const referenceId = reference?.reference;
+        const medication = referenceId?.startsWith("#")
+          ? order.contained?.find((resource) => resource.id === referenceId.slice(1))
+          : medications.get(referenceId?.match(/(?:^|\/)(Medication\/[^/]+)(?:\/_history\/[^/]+)?$/)?.[1]);
+        const code = order.medicationCodeableConcept || medication?.code;
+        const item = document.createElement("li");
+        item.className = "medication-card";
+        const name = document.createElement("h4");
+        name.textContent = code?.text || code?.coding?.find((coding) => coding.display)?.display ||
+          reference?.display || missing;
+        const details = document.createElement("dl");
+        const orderStatus = order.status
+          ? order.status[0].toUpperCase() + order.status.slice(1).replace(/-/g, " ")
+          : missing;
+        for (const [label, value] of [["Order status", orderStatus], ["Date ordered", formatDate(order.authoredOn) || missing]]) {
+          const field = document.createElement("div");
+          const term = document.createElement("dt");
+          const description = document.createElement("dd");
+          term.textContent = label;
+          description.textContent = value;
+          if (label === "Order status") {
+            description.className = "order-status";
+            if (order.status) description.dataset.status = order.status;
+          }
+          field.append(term, description);
+          details.append(field);
+        }
+        item.append(name, details);
+        list.append(item);
+      }
+      list.hidden = orders.length === 0;
     }
 
     loadRecord();
