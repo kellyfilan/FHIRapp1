@@ -172,6 +172,26 @@ dd { font-weight: 600; overflow-wrap: anywhere; }
 .order-status[data-status="cancelled"],
 .order-status[data-status="entered-in-error"] { background: #f7e9e7; color: #842c29; }
 
+.prescribing-instructions {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.prescribing-instructions h5 { margin: 0 0 .5rem; font-size: 1rem; }
+.instructions-empty { color: var(--muted); font-size: .9rem; }
+.instruction-block + .instruction-block { margin-top: .75rem; padding-top: .75rem; border-top: 1px solid var(--border); }
+.instruction-block h6 { margin: 0 0 .4rem; font-size: .85rem; color: var(--muted); }
+.instruction-text { white-space: pre-wrap; }
+.medication-card .instruction-block dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: .4rem .75rem;
+  margin-top: .5rem;
+}
+.instruction-block dt { margin: 0; }
+.instruction-block dd { font-weight: 500; font-size: .9rem; }
+
 .notice:not(:empty) {
   padding: .8rem 1rem;
   border-radius: .75rem;

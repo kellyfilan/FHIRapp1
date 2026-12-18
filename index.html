@@ -231,9 +231,224 @@
           details.append(field);
         }
         item.append(name, details);
+        item.append(renderPrescribingInstructions(order, group));
         list.append(item);
       }
       list.hidden = orders.length === 0;
+    }
+
+    // Return readable text from a FHIR string or CodeableConcept.
+    function documentedText(value) {
+      return typeof value === "string" ? value.trim() : "";
+    }
+
+    function conceptText(concept) {
+      return documentedText(concept?.text) || (Array.isArray(concept?.coding)
+        ? concept.coding.map((coding) => documentedText(coding?.display)).find(Boolean) || ""
+        : "");
+    }
+
+    function conceptCode(concept) {
+      return Array.isArray(concept?.coding)
+        ? concept.coding.map((coding) => documentedText(coding?.code)).find(Boolean) || ""
+        : "";
+    }
+
+    // Use the quantity itself, including its documented human-readable or coded unit.
+    function formatDoseQuantity(quantity) {
+      if (!Number.isFinite(quantity?.value)) return "";
+      const unit = documentedText(quantity.unit) || documentedText(quantity.code);
+      const comparator = ["<", "<=", ">", ">="].includes(quantity.comparator)
+        ? quantity.comparator + " " : "";
+      return comparator + quantity.value + (unit ? " " + unit : " (unit not documented)");
+    }
+
+    function formatDoseRange(range) {
+      const low = formatDoseQuantity(range?.low);
+      const high = formatDoseQuantity(range?.high);
+      if (low && high) return low + " to " + high;
+      if (low) return "Lower bound: " + low;
+      if (high) return "Upper bound: " + high;
+      return "";
+    }
+
+    function formatDoses(doseAndRate) {
+      if (!Array.isArray(doseAndRate)) return "";
+      const doses = [];
+      for (const entry of doseAndRate) {
+        const type = conceptText(entry?.type);
+        for (const dose of [formatDoseQuantity(entry?.doseQuantity), formatDoseRange(entry?.doseRange)]) {
+          if (dose) doses.push(type ? type + ": " + dose : dose);
+        }
+      }
+      return doses.join("; ");
+    }
+
+    // Translate only explicit, uncomplicated frequency and period combinations.
+    function formatFrequency(repeat) {
+      const {frequency, period, periodUnit} = repeat;
+      const units = {s: "second", min: "minute", h: "hour", d: "day", wk: "week", mo: "month", a: "year"};
+      if (!Number.isInteger(frequency) || frequency < 1 ||
+          !Number.isFinite(period) || period <= 0 || !Object.hasOwn(units, periodUnit)) return "";
+
+      const times = frequency === 1 ? "Once" : frequency === 2 ? "Twice" : frequency + " times";
+      if (period === 1 && periodUnit === "d") return times + " daily";
+      return times + " per " + (period === 1 ? units[periodUnit] : period + " " + units[periodUnit] + "s");
+    }
+
+    // Keep explicit clock times as documented, without assigning a time zone or inventing times.
+    function formatAdministrationTimes(timeOfDay) {
+      if (!Array.isArray(timeOfDay)) return [];
+      return timeOfDay.filter((time) => typeof time === "string" &&
+        /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?$/.test(time)
+      ).map((time) => time.endsWith(":00") && time.length === 8 ? time.slice(0, 5) : time);
+    }
+
+    // Keep complex timing values visible as recorded, without turning them into a schedule.
+    function recordedTimingValues(repeat) {
+      const labels = {
+        frequency: "Frequency", frequencyMax: "Maximum frequency", period: "Period",
+        periodMax: "Maximum period", periodUnit: "Period unit", count: "Count",
+        countMax: "Maximum count", duration: "Duration", durationMax: "Maximum duration",
+        durationUnit: "Duration unit", dayOfWeek: "Days of week", when: "Event codes", offset: "Offset (minutes)"
+      };
+      const fields = [];
+      for (const [key, label] of Object.entries(labels)) {
+        const value = repeat[key];
+        const text = Number.isFinite(value) ? String(value) : Array.isArray(value)
+          ? value.map(documentedText).filter(Boolean).join(", ") : documentedText(value);
+        if (text) fields.push(label + " " + text);
+      }
+      const start = documentedText(repeat.boundsPeriod?.start);
+      const end = documentedText(repeat.boundsPeriod?.end);
+      if (start) fields.push("Start " + start);
+      if (end) fields.push("End " + end);
+      const duration = formatDoseQuantity(repeat.boundsDuration);
+      const range = formatDoseRange(repeat.boundsRange);
+      if (duration) fields.push("Duration limit " + duration);
+      if (range) fields.push("Duration range " + range);
+      return fields.join("; ");
+    }
+
+    function formatTiming(timing) {
+      if (!timing || typeof timing !== "object" || Array.isArray(timing)) return [];
+      const repeat = timing.repeat && typeof timing.repeat === "object" && !Array.isArray(timing.repeat)
+        ? timing.repeat : {};
+      const fields = [];
+      const times = formatAdministrationTimes(repeat.timeOfDay);
+      const timingText = conceptText(timing.code);
+      const timingCode = conceptCode(timing.code);
+      const frequencyKeys = ["frequency", "period", "periodUnit"];
+      const hasFrequency = frequencyKeys.some((key) => repeat[key] != null);
+      const simpleKeys = [...frequencyKeys, "timeOfDay", "id"];
+      const hasComplexRepeat = Object.keys(repeat).some((key) =>
+        !simpleKeys.includes(key) && repeat[key] != null
+      );
+      const invalidTimes = repeat.timeOfDay != null &&
+        (!Array.isArray(repeat.timeOfDay) || times.length !== repeat.timeOfDay.length);
+      const conflictingTimes = times.length > 0 && repeat.period === 1 && repeat.periodUnit === "d" &&
+        Number.isInteger(repeat.frequency) && repeat.frequency !== times.length;
+      const hasComplexTiming = hasComplexRepeat || invalidTimes || conflictingTimes ||
+        Object.keys(timing).some((key) => !["repeat", "code", "id"].includes(key) && timing[key] != null) ||
+        (timing.repeat != null && repeat !== timing.repeat) || (timingCode && !timingText);
+      const frequency = hasFrequency && !hasComplexTiming ? formatFrequency(repeat) : "";
+
+      if (timingText && timingText.toLowerCase() !== frequency.toLowerCase()) {
+        fields.push(["Documented timing", timingText]);
+      }
+      if (!timingText && timingCode) fields.push(["Documented timing code", timingCode]);
+      if (frequency) fields.push(["Frequency", frequency]);
+      if (times.length) fields.push(["Administration times", times.join(", ")]);
+      const events = Array.isArray(timing.event) ? timing.event.map(documentedText).filter(Boolean) : [];
+      if (events.length) fields.push(["Documented timing events", events.join(", ")]);
+      if (hasComplexTiming || (hasFrequency && !frequency)) {
+        const recorded = recordedTimingValues(repeat);
+        if (recorded) fields.push(["Recorded timing values", recorded]);
+        fields.push(["Timing", "Documented timing cannot be reliably summarized."]);
+      }
+      return fields;
+    }
+
+    function formatAsNeeded(instruction) {
+      const concept = instruction.asNeededCodeableConcept;
+      const code = conceptCode(concept);
+      const indication = conceptText(concept) || (code ? "documented indication code " + code : "");
+      if (instruction.asNeededBoolean === false && indication) {
+        return "Conflicting as-needed information documented — " + indication;
+      }
+      if (instruction.asNeededBoolean === true || indication) {
+        return "As needed (PRN)" + (indication ? " — " + indication : "");
+      }
+      return instruction.asNeededBoolean === false ? "Not prescribed as needed" : "";
+    }
+
+    // Each dosageInstruction becomes its own set of documented fields.
+    function formatDosageInstruction(instruction) {
+      if (!instruction || typeof instruction !== "object" || Array.isArray(instruction)) return null;
+      const text = documentedText(instruction.text);
+      const asNeeded = formatAsNeeded(instruction);
+      const timingFields = formatTiming(instruction.timing);
+      if (asNeeded.startsWith("As needed (PRN)")) {
+        for (const field of timingFields) {
+          if (field[0] === "Frequency") field[0] = "Frequency (as needed)";
+        }
+      }
+      const fields = [
+        ["Dose", formatDoses(instruction.doseAndRate)],
+        ...timingFields,
+        ["Route", conceptText(instruction.route)],
+        ["Use", asNeeded]
+      ].filter(([, value]) => value);
+      if (!text && fields.length === 0) return null;
+      return {text, fields, sequence: instruction.sequence};
+    }
+
+    function renderPrescribingInstructions(order, group) {
+      const area = document.createElement("div");
+      area.className = "prescribing-instructions";
+      const heading = document.createElement("h5");
+      heading.textContent = group === "historical"
+        ? "Historical Prescribing Instructions" : "Prescribing Instructions";
+      area.append(heading);
+
+      const instructions = Array.isArray(order.dosageInstruction)
+        ? order.dosageInstruction.map(formatDosageInstruction).filter(Boolean) : [];
+      if (!instructions.length) {
+        const empty = document.createElement("p");
+        empty.className = "instructions-empty";
+        empty.textContent = "No prescribing instructions available.";
+        area.append(empty);
+      }
+
+      instructions.forEach((instruction, index) => {
+        const block = document.createElement("div");
+        block.className = "instruction-block";
+        if (instructions.length > 1) {
+          const label = document.createElement("h6");
+          label.textContent = "Instruction " + (index + 1) + (Number.isInteger(instruction.sequence)
+            ? " (sequence " + instruction.sequence + ")" : "");
+          block.append(label);
+        }
+        if (instruction.text) {
+          const text = document.createElement("p");
+          text.className = "instruction-text";
+          text.textContent = instruction.text;
+          block.append(text);
+        }
+        if (instruction.fields.length) {
+          const details = document.createElement("dl");
+          for (const [label, value] of instruction.fields) {
+            const term = document.createElement("dt");
+            const description = document.createElement("dd");
+            term.textContent = label;
+            description.textContent = value;
+            details.append(term, description);
+          }
+          block.append(details);
+        }
+        area.append(block);
+      });
+      return area;
     }
 
     loadRecord();
