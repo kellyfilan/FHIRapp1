@@ -47,6 +47,7 @@
           <section class="medication-group" aria-labelledby="active-heading">
             <h3 id="active-heading" class="group-heading">Active Medication Orders <span id="active-count" class="order-count"></span></h3>
             <p id="active-empty" class="notice" hidden>No active medication orders found.</p>
+            <p id="review-note" class="review-note" hidden>Patient review responses are temporary, stay in this page session, and are not sent to your healthcare provider.</p>
             <ul id="active-list" class="medications" role="list" hidden></ul>
           </section>
           <details class="medication-group historical-orders">
@@ -77,6 +78,25 @@
       document.getElementById("sign-in").href = signInUrl.href;
     }
     const sessionStatus = document.getElementById("session-status");
+    // Keep review responses in memory for the current patient, using each order's FHIR ID as the key.
+    const medicationReviews = new Map();
+    let reviewPatientId = null;
+
+    function clearMedicationReviews() {
+      medicationReviews.clear();
+      reviewPatientId = null;
+      // Reset visible controls too, including if the browser restores this page after sign-out.
+      document.querySelectorAll(".patient-review input[type='radio']").forEach((input) => {
+        input.checked = false;
+      });
+    }
+
+    function setReviewPatient(patientId) {
+      if (reviewPatientId !== patientId) {
+        clearMedicationReviews();
+        reviewPatientId = patientId;
+      }
+    }
 
     // Finish SMART sign-in, then read Patient from the authorized session and show the record.
     async function loadRecord() {
@@ -84,6 +104,7 @@
       try {
         client = await FHIR.oauth2.ready();
       } catch {
+        clearMedicationReviews();
         sessionStatus.textContent = cameBackFromAuth
           ? "We couldn’t sign you in. Please try signing in again."
           : "";
@@ -91,6 +112,7 @@
         return;
       }
 
+      setReviewPatient(client.patient?.id || null);
       document.getElementById("sign-out").hidden = false;
       try {
         showPatient(await client.patient.read());
@@ -106,6 +128,7 @@
     // Clear the saved SMART session and return to the sign-in options.
     document.getElementById("sign-out").addEventListener("click", function (event) {
       event.preventDefault();
+      clearMedicationReviews();
       const savedTestIss = isLocal ? sessionStorage.getItem("localTestIss") : null;
       sessionStorage.clear();
       const destination = new URL("./", location.href);
@@ -159,15 +182,20 @@
     async function loadMedications(client) {
       const status = document.getElementById("medication-status");
       const groups = document.getElementById("medication-groups");
+      const patientId = client.patient?.id || null;
+      setReviewPatient(patientId);
+      groups.hidden = true;
       try {
-        if (!client.patient.id) throw new Error("Missing patient context");
+        if (!patientId) throw new Error("Missing patient context");
         const query = new URLSearchParams({
-          patient: client.patient.id,
+          patient: patientId,
           _include: "MedicationRequest:medication"
         });
         const resources = await client.request("MedicationRequest?" + query, {
           pageLimit: 0, flat: true
         });
+        // Ignore a response if the patient has changed or signed out during the request.
+        if (reviewPatientId !== patientId) return;
         const medications = new Map(resources.filter((resource) =>
           resource.resourceType === "Medication"
         ).map((resource) => ["Medication/" + resource.id, resource]));
@@ -184,9 +212,11 @@
         renderMedicationGroup("active", active, medications);
         renderMedicationGroup("historical", historical, medications);
         renderMedicationGroup("other", other, medications);
+        document.getElementById("review-note").hidden = active.length === 0;
         groups.hidden = false;
         status.textContent = "";
       } catch (error) {
+        if (reviewPatientId !== patientId) return;
         groups.hidden = true;
         status.textContent = [401, 403].includes(error?.status)
           ? "Sign out and sign in again to grant access to medications."
@@ -201,7 +231,7 @@
         orders.length + (orders.length === 1 ? " order" : " orders");
       document.getElementById(group + "-empty").hidden = orders.length !== 0;
       list.replaceChildren();
-      for (const order of orders) {
+      for (const [index, order] of orders.entries()) {
         const reference = order.medicationReference;
         const referenceId = reference?.reference;
         const medication = referenceId?.startsWith("#")
@@ -232,9 +262,61 @@
         }
         item.append(name, details);
         item.append(renderPrescribingInstructions(order, group));
+        if (group === "active") {
+          name.id = "active-medication-" + index;
+          item.append(renderMedicationReview(order, index, name.id));
+        }
         list.append(item);
       }
       list.hidden = orders.length === 0;
+    }
+
+    function renderMedicationReview(order, index, medicationNameId) {
+      const fieldset = document.createElement("fieldset");
+      fieldset.className = "patient-review";
+      const groupName = "medication-review-" + index;
+      const legend = document.createElement("legend");
+      legend.textContent = "Patient-reported use";
+      const question = document.createElement("p");
+      question.id = groupName + "-question";
+      question.textContent = "Are you currently taking this medication?";
+      fieldset.setAttribute("aria-labelledby", medicationNameId + " " + question.id);
+      fieldset.setAttribute("aria-describedby", "review-note");
+      fieldset.append(legend, question);
+
+      const patientId = reviewPatientId;
+      const orderId = order.id;
+      const canReview = Boolean(patientId) && typeof orderId === "string" && /^[A-Za-z0-9.-]{1,64}$/.test(orderId);
+      fieldset.disabled = !canReview;
+      const choices = document.createElement("div");
+      choices.className = "review-choices";
+      for (const choice of ["Taking", "Not taking", "Unsure"]) {
+        const input = document.createElement("input");
+        input.type = "radio";
+        input.name = groupName;
+        input.id = groupName + "-" + choice.toLowerCase().replace(" ", "-");
+        input.value = choice;
+        input.autocomplete = "off";
+        input.checked = canReview && medicationReviews.get(orderId) === choice;
+        input.addEventListener("change", function () {
+          // Selecting another radio replaces the previous answer for this order only.
+          if (input.checked && canReview && reviewPatientId === patientId) {
+            medicationReviews.set(orderId, choice);
+          }
+        });
+        const label = document.createElement("label");
+        label.htmlFor = input.id;
+        label.append(input, document.createTextNode(choice));
+        choices.append(label);
+      }
+      fieldset.append(choices);
+      if (!canReview) {
+        const message = document.createElement("p");
+        message.className = "review-unavailable";
+        message.textContent = "Review unavailable because this order has no valid ID.";
+        fieldset.append(message);
+      }
+      return fieldset;
     }
 
     // Return readable text from a FHIR string or CodeableConcept.
