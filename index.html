@@ -5,7 +5,105 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>My Dashboard | RxTidy</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=20261219-2">
+  <style>
+    /* Keep the print button and summary styles with their markup so they update together. */
+    #record .dashboard-heading { display: flex; flex-direction: column; align-items: flex-start; gap: 1rem; }
+    #print-medication-summary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: .65rem;
+      min-height: 2.75rem;
+      padding: .8rem 1.25rem;
+      border: 1px solid transparent;
+      border-radius: .65rem;
+      background: #A64B35;
+      color: #fff;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #print-medication-summary:not(:disabled):hover { background: #873b29; }
+    #print-medication-summary:focus-visible { outline: 3px solid #173F3C; outline-offset: 4px; }
+    #print-medication-summary:disabled { opacity: .65; cursor: default; }
+    #print-medication-summary .printer-icon {
+      position: relative;
+      flex: none;
+      width: 1.05rem;
+      height: .7rem;
+      border: 1.5px solid currentColor;
+      border-radius: .12rem;
+    }
+    #print-medication-summary .printer-icon::before,
+    #print-medication-summary .printer-icon::after {
+      content: "";
+      position: absolute;
+      left: .15rem;
+      right: .15rem;
+      height: .36rem;
+      border: 1.5px solid currentColor;
+      background: #A64B35;
+    }
+    #print-medication-summary .printer-icon::before { bottom: 100%; border-bottom: 0; }
+    #print-medication-summary .printer-icon::after { top: .32rem; }
+    #print-medication-summary:not(:disabled):hover .printer-icon::before,
+    #print-medication-summary:not(:disabled):hover .printer-icon::after { background: #873b29; }
+
+    #print-summary { display: none !important; }
+
+    @media screen {
+      #print-summary, #print-summary-header { display: none !important; }
+    }
+
+    @media print {
+      @page { size: letter; margin: .6in; }
+      :root { font: 11pt/1.4 system-ui, sans-serif; color: #111; background: #fff; }
+      body { margin: 0; }
+      body > :not(#print-summary) { display: none !important; }
+      #print-summary:not([hidden]) { display: block !important; }
+      #print-summary { color: #111; background: #fff; overflow-wrap: anywhere; }
+      #print-summary h1, #print-summary h2, #print-summary h4,
+      #print-summary p, #print-summary dl, #print-summary dd { margin: 0; }
+      #print-summary-header { margin-bottom: 12pt; padding-bottom: 10pt; border-bottom: 1px solid #777; }
+      #print-summary #print-summary-heading { font-size: 22pt; line-height: 1.15; letter-spacing: -.03em; }
+      #print-summary .print-demo-label { font-weight: 700; margin-top: 4pt; }
+      #print-summary .print-patient-details { display: flex; flex-wrap: wrap; gap: 6pt 22pt; margin: 8pt 0; }
+      #print-summary-header > p:last-child { font-size: 10pt; }
+      #print-summary dt { color: #333; font-size: 10pt; font-weight: 650; }
+      #print-summary dd { font-weight: 500; }
+      #print-summary h2 { font-size: 14pt; break-after: avoid; }
+      #print-medication-list { display: block; list-style: none; padding: 0; margin: 6pt 0 0; }
+      #print-summary .medication-card {
+        box-shadow: none;
+        border: 0;
+        border-top: 1.25pt solid #66736f;
+        border-radius: 0;
+        background: #fff;
+        padding: 11pt 0;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      #print-summary .medication-card h4 {
+        color: #173F3C;
+        font-size: 14pt;
+        font-weight: 750;
+        line-height: 1.25;
+        break-after: avoid;
+      }
+      #print-summary .medication-card dl { display: flex; flex-wrap: wrap; gap: 4pt 18pt; margin-top: 5pt; }
+      #print-summary .order-status { padding: 0; background: none; color: #111; font-size: inherit; }
+      #print-summary .prescribing-instructions { margin-top: 6pt; padding-top: 5pt; border-top: 1px solid #ccc; }
+      #print-summary .prescribing-instructions h5 { margin: 0 0 4pt; font-size: 11pt; break-after: avoid; }
+      #print-summary .instruction-block + .instruction-block { margin-top: 5pt; padding-top: 5pt; border-top: 1px solid #ccc; }
+      #print-summary .instruction-block h6 { margin: 0 0 3pt; font-size: 10pt; color: #333; }
+      #print-summary .instruction-text { white-space: pre-wrap; }
+      #print-summary .instruction-block dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); gap: 3pt 10pt; }
+      #print-summary .instruction-block dd, #print-summary .instructions-empty { font-size: 10pt; color: #333; }
+      #print-summary .print-review { margin-top: 6pt; font-weight: 650; }
+      #print-summary #print-active-empty { margin-top: 8pt; }
+    }
+  </style>
 </head>
 <body>
   <header class="site-header">
@@ -30,7 +128,12 @@
     </section>
 
     <div id="record" class="dashboard" hidden>
-      <h1>My Dashboard</h1>
+      <div class="dashboard-heading">
+        <h1>My Dashboard</h1>
+        <button id="print-medication-summary" type="button" class="button print-button" disabled>
+          <span class="printer-icon" aria-hidden="true"></span>Print Medication Summary
+        </button>
+      </div>
       <section class="profile" aria-labelledby="identity-heading">
         <h2 id="identity-heading">Patient profile</h2>
         <dl class="identity">
@@ -64,6 +167,21 @@
       </section>
     </div>
   </main>
+  <section id="print-summary" aria-labelledby="print-summary-heading" hidden>
+    <header id="print-summary-header">
+      <h1 id="print-summary-heading">RxTidy Medication Summary</h1>
+      <p class="print-demo-label">Synthetic demonstration data</p>
+      <dl class="print-patient-details">
+        <div><dt>Patient name</dt><dd id="print-patient-name"></dd></div>
+        <div><dt>Date of birth</dt><dd id="print-birth-date"></dd></div>
+        <div><dt>Summary date</dt><dd id="print-summary-date"></dd></div>
+      </dl>
+      <p>This summary reflects available FHIR orders and patient-reported responses. It is not a clinically reconciled medication list.</p>
+    </header>
+    <h2>Active Medication Orders (<span id="print-active-count"></span>)</h2>
+    <p id="print-active-empty" hidden>No active medication orders found.</p>
+    <ul id="print-medication-list" role="list"></ul>
+  </section>
   <script>
     const missing = "Not recorded";
     const params = new URLSearchParams(location.search);
@@ -78,13 +196,19 @@
       document.getElementById("sign-in").href = signInUrl.href;
     }
     const sessionStatus = document.getElementById("session-status");
+    const printButton = document.getElementById("print-medication-summary");
     // Keep review responses in memory for the current patient, using each order's FHIR ID as the key.
     const medicationReviews = new Map();
     let reviewPatientId = null;
+    // Keep the already retrieved active orders available for printing in this page only.
+    let printData = null;
 
     function clearMedicationReviews() {
       medicationReviews.clear();
       reviewPatientId = null;
+      printButton.disabled = true;
+      printData = null;
+      clearPrintSummary();
       // Reset visible controls too, including if the browser restores this page after sign-out.
       document.querySelectorAll(".patient-review input[type='radio']").forEach((input) => {
         input.checked = false;
@@ -185,6 +309,9 @@
       const patientId = client.patient?.id || null;
       setReviewPatient(patientId);
       groups.hidden = true;
+      printButton.disabled = true;
+      printData = null;
+      clearPrintSummary();
       try {
         if (!patientId) throw new Error("Missing patient context");
         const query = new URLSearchParams({
@@ -215,6 +342,8 @@
         document.getElementById("review-note").hidden = active.length === 0;
         groups.hidden = false;
         status.textContent = "";
+        printData = {patientId, orders: active, medications};
+        printButton.disabled = false;
       } catch (error) {
         if (reviewPatientId !== patientId) return;
         groups.hidden = true;
@@ -232,43 +361,50 @@
       document.getElementById(group + "-empty").hidden = orders.length !== 0;
       list.replaceChildren();
       for (const [index, order] of orders.entries()) {
-        const reference = order.medicationReference;
-        const referenceId = reference?.reference;
-        const medication = referenceId?.startsWith("#")
-          ? order.contained?.find((resource) => resource.id === referenceId.slice(1))
-          : medications.get(referenceId?.match(/(?:^|\/)(Medication\/[^/]+)(?:\/_history\/[^/]+)?$/)?.[1]);
-        const code = order.medicationCodeableConcept || medication?.code;
-        const item = document.createElement("li");
-        item.className = "medication-card";
-        const name = document.createElement("h4");
-        name.textContent = code?.text || code?.coding?.find((coding) => coding.display)?.display ||
-          reference?.display || missing;
-        const details = document.createElement("dl");
-        const orderStatus = order.status
-          ? order.status[0].toUpperCase() + order.status.slice(1).replace(/-/g, " ")
-          : missing;
-        for (const [label, value] of [["Order status", orderStatus], ["Date ordered", formatDate(order.authoredOn) || missing]]) {
-          const field = document.createElement("div");
-          const term = document.createElement("dt");
-          const description = document.createElement("dd");
-          term.textContent = label;
-          description.textContent = value;
-          if (label === "Order status") {
-            description.className = "order-status";
-            if (order.status) description.dataset.status = order.status;
-          }
-          field.append(term, description);
-          details.append(field);
-        }
-        item.append(name, details);
-        item.append(renderPrescribingInstructions(order, group));
+        const item = createMedicationCard(order, medications, group);
         if (group === "active") {
+          const name = item.firstElementChild;
           name.id = "active-medication-" + index;
           item.append(renderMedicationReview(order, index, name.id));
         }
         list.append(item);
       }
       list.hidden = orders.length === 0;
+    }
+
+    // Use the same documented medication fields in the dashboard and print summary.
+    function createMedicationCard(order, medications, group) {
+      const reference = order.medicationReference;
+      const referenceId = reference?.reference;
+      const medication = referenceId?.startsWith("#")
+        ? order.contained?.find((resource) => resource.id === referenceId.slice(1))
+        : medications.get(referenceId?.match(/(?:^|\/)(Medication\/[^/]+)(?:\/_history\/[^/]+)?$/)?.[1]);
+      const code = order.medicationCodeableConcept || medication?.code;
+      const item = document.createElement("li");
+      item.className = "medication-card";
+      const name = document.createElement("h4");
+      name.textContent = code?.text || code?.coding?.find((coding) => coding.display)?.display ||
+        reference?.display || missing;
+      const details = document.createElement("dl");
+      const orderStatus = order.status
+        ? order.status[0].toUpperCase() + order.status.slice(1).replace(/-/g, " ")
+        : missing;
+      for (const [label, value] of [["Order status", orderStatus], ["Date ordered", formatDate(order.authoredOn) || missing]]) {
+        const field = document.createElement("div");
+        const term = document.createElement("dt");
+        const description = document.createElement("dd");
+        term.textContent = label;
+        description.textContent = value;
+        if (label === "Order status") {
+          description.className = "order-status";
+          if (order.status) description.dataset.status = order.status;
+        }
+        field.append(term, description);
+        details.append(field);
+      }
+      item.append(name, details);
+      item.append(renderPrescribingInstructions(order, group));
+      return item;
     }
 
     function renderMedicationReview(order, index, medicationNameId) {
@@ -318,6 +454,51 @@
       }
       return fieldset;
     }
+
+    function clearPrintSummary() {
+      document.getElementById("print-summary").hidden = true;
+      document.getElementById("print-medication-list").replaceChildren();
+    }
+
+    // Build a separate printable document from the current patient's retrieved orders.
+    function prepareMedicationSummary() {
+      clearPrintSummary();
+      if (printButton.disabled || !printData || printData.patientId !== reviewPatientId) return false;
+
+      document.getElementById("print-patient-name").textContent = document.getElementById("name").textContent;
+      document.getElementById("print-birth-date").textContent = document.getElementById("birth-date").textContent;
+      document.getElementById("print-summary-date").textContent = new Intl.DateTimeFormat(undefined, {
+        dateStyle: "medium"
+      }).format(new Date());
+
+      const {orders, medications} = printData;
+      const list = document.getElementById("print-medication-list");
+      document.getElementById("print-active-count").textContent = orders.length;
+      document.getElementById("print-active-empty").hidden = orders.length !== 0;
+      for (const order of orders) {
+        const item = createMedicationCard(order, medications, "active");
+        const response = document.createElement("p");
+        response.className = "print-review";
+        const answer = medicationReviews.get(order.id) || "Not reviewed";
+        response.textContent = "Patient-reported use: " + answer;
+        item.append(response);
+        list.append(item);
+      }
+      document.getElementById("print-summary").hidden = false;
+      return true;
+    }
+
+    function printMedicationSummary() {
+      if (!printButton.disabled && printData && printData.patientId === reviewPatientId) {
+        // Let beforeprint build the summary only when the browser enters print mode.
+        window.print();
+      }
+    }
+
+    printButton.addEventListener("click", printMedicationSummary);
+    // Also refresh the summary if the patient uses the browser's Print command.
+    window.addEventListener("beforeprint", prepareMedicationSummary);
+    window.addEventListener("afterprint", clearPrintSummary);
 
     // Return readable text from a FHIR string or CodeableConcept.
     function documentedText(value) {
